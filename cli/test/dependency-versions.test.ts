@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest';
 //   - dompurify >= 3.4.17 (GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr)
 //   - vite >= 8.3.3 (GHSA-587h-7wmj-h5pm)
 //   - @sveltejs/kit >= 3.1.1 (GHSA-3r8g-jcqq-3p5j, GHSA-m9j8-jcmv-hp69)
+//   - cross-spawn >= 7.1.0 (GHSA-ghv9-86vm-4v8m)
 // The lockfiles below are the source of truth for what is installed.
 
 const repoRoot = new URL('../../', import.meta.url);
@@ -67,5 +68,14 @@ describe('CVE dependency pins', () => {
     expect(
       atLeast(resolvedVersion('dev/github-user-mcp-app', 'vite'), '8.3.3')
     ).toBe(true);
+  });
+
+  it('resolves cross-spawn >= 7.1.0 in every lockfile', () => {
+    for (const workspace of ['cli', 'web-ui', 'dev/github-user-mcp-app']) {
+      expect(
+        atLeast(resolvedVersion(workspace, 'cross-spawn'), '7.1.0'),
+        `${workspace}/package-lock.json resolves a vulnerable cross-spawn`
+      ).toBe(true);
+    }
   });
 });
