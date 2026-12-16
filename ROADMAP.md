@@ -1,6 +1,6 @@
 # reShapr Roadmap
 
-> **Last updated:** 2026-10-20 · **Current release:** 1.1.x ([releases](https://github.com/reshaprio/reshapr/releases))
+> **Last updated:** 2026-12-16 · **Current release:** 1.3.x ([releases](https://github.com/reshaprio/reshapr/releases))
 
 This document describes where reShapr is heading over the next few minor releases. It is a
 statement of **intent, not a commitment**: priorities may shift based on user feedback, the
@@ -77,7 +77,8 @@ See the [Code Mode explanation](https://reshapr.io/docs/explanations/code-mode) 
 ## 1.2 — Skills over MCP
 
 **Theme:** serve [Agent Skills](https://agentskills.io/) directly from an exposition, so clients
-can discover reusable, multi-step workflows alongside the tools they orchestrate. 🧭 Exploring.
+can discover reusable, multi-step workflows alongside the tools they orchestrate. ✅ Shipped in
+[1.2.0](https://github.com/reshaprio/reshapr/releases/tag/1.2.0).
 
 ### Why
 
@@ -89,18 +90,12 @@ bundles. Keeping workflow instructions next to the API they describe — and ver
 the control plane — is a natural extension of reShapr's artifact model (prompts, resources, custom
 tools).
 
-### Scope (tentative)
+### Delivered in 1.2.0
 
-- New supplemental artifact kind `Skills-v1alpha1`: a skill directory (`SKILL.md` + supporting
-  files) attached to a Service, following the
-  [Agent Skills specification](https://agentskills.io/specification).
-- Gateway support for the Skills extension: capability declaration, `skills/list`, `skills/get`,
-  file manifests with SHA-256 digests, `resources/read` and optional `resources/directory/read`.
-- Skill visibility governed by the Configuration Plan, like tools and prompts.
-- Caching metadata (`ttlMs`, `cacheScope`) aligned with the gateway's existing caching policy.
-- Bridge with Code Mode (1.1): a skill may embed a reference script that is executed through
-  `execute_code`, closing the loop "LLM discovers → admin freezes → skill documents".
-- Import skills from the CLI (`reshapr import` or `reshapr attach`) and manage them in the Web UI.
+- New supplemental artifact kind `Skills` attached to a Service and propagated to gateways.
+- Gateway support for serving skills over MCP (`skills/list`, `skills/get`, `resources/read`),
+  including `remoteSecret` support for authenticated remote skill/resource fetches.
+- Web UI and CLI management for skills alongside other supplemental artifacts.
 
 ### References
 
@@ -116,8 +111,9 @@ tools).
 
 ## 1.3 — MCP Events
 
-**Theme:** let backends *push* to agents. Turn webhooks, message queues and long-running
-operations into standard MCP notifications and tasks. 🧭 Exploring.
+**Theme:** let backends *push* to agents. Turn message brokers and event-driven APIs into standard
+MCP event streams, polling cursors, and signed webhooks. ✅ Shipped in
+[1.3.0](https://github.com/reshaprio/reshapr/releases/tag/1.3.0).
 
 ### Why
 
@@ -125,35 +121,38 @@ Today an agent learns about server-side change by polling or by holding a stream
 [Triggers & Events Working Group](https://modelcontextprotocol.io/community/working-groups/triggers-events)
 is specifying server-initiated events (channels, subscriptions, webhook-style callbacks) and the
 2026-07-28 revision already ships `subscriptions/listen`. A gateway is the natural place to
-normalise heterogeneous backend event sources into that model — with the same clustering,
-secret-handling and audit guarantees as request/response traffic.
+normalise heterogeneous backend event sources into that model — with the same secret-handling and
+audit guarantees as request/response traffic.
 
 **Approach: AsyncAPI as the event-source contract.** reShapr describes synchronous backends
-through their native contracts (OpenAPI, GraphQL schema, Protobuf descriptors). MCP Events will
-most likely follow the same pattern by adding [AsyncAPI](https://www.asyncapi.com/) as a new
-service type: an AsyncAPI document declares the channels, messages and protocol bindings (HTTP
-webhooks, Kafka, AMQP, MQTT, WebSocket, …) of an event-driven backend, and the gateway maps them
-onto MCP subscriptions and notifications — exactly as an OpenAPI document is mapped onto tools
-today. This keeps the no-bespoke-server promise, reuses the import / Configuration Plan / output filter
-machinery, and leaves the choice of transport adapter to the AsyncAPI bindings.
+through their native contracts (OpenAPI, GraphQL schema, Protobuf descriptors). MCP Events follows
+the same pattern with [AsyncAPI](https://www.asyncapi.com/) as a first-class service type: an
+AsyncAPI 3.x document declares channels, messages and protocol bindings, and the gateway maps them
+onto MCP events, resource subscriptions, and publishing tools.
 
-### Scope (tentative)
+### Delivered in 1.3.0
 
-- **AsyncAPI service type**: import an AsyncAPI 3.x document as a Service main artifact
-  (CLI, Web UI, admin API); parsed like other specs.
-- Inbound event ingestion on the gateway driven by AsyncAPI bindings — HTTP webhook endpoints per
-  exposition first (signature verification, replay protection), then broker adapters (Kafka,
-  AMQP, MQTT, WebSocket) as follow-ups.
-- Channel / message include-exclude rules in the Configuration Plan, mirroring operation rules.
-- Mapping events to MCP primitives: `notifications/resources/updated` over `subscriptions/listen`,
-  and task completion notifications for asynchronous backend operations
-  ([Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)).
-- Adoption of the Triggers & Events extension as it stabilises (webhook/callback delivery,
-  subscription lifecycle, ordering guarantees).
-- Cluster-wide fan-out of events across gateway instances (Infinispan/JGroups), so a subscription
-  held by any node receives events ingested by any other.
-- Output filters applied to event payloads — Context Control for pushed data too.
-- Configuration Plan options: which events are exposed, retention/replay window, audit.
+- **AsyncAPI service type**: import AsyncAPI 3.x documents as a Service main artifact and sync
+  them to gateways.
+- **EventHub & Kafka broker adapter**: pluggable `EventBrokerFactory` SPI with Kafka support,
+  bounded per-channel buffers, and argument/endpoint filtering.
+- **MCP Events & subscriptions**: `events/list`, `events/poll`, `events/stream`,
+  `subscriptions/listen` (`notifications/resources/updated` + `resources/read`), and AsyncAPI
+  `receive` operations exposed as publishing tools.
+- **Webhook delivery**: `events/subscribe` and `events/unsubscribe` with HMAC signing, URL
+  verification, retry/suspension, and secret rotation.
+
+### Remaining / planned for next
+
+- **Output filters on event payloads** (🚧 In progress): apply `ToolsOutputFilters` across
+  `events/poll`, `events/stream`, webhooks, and `resources/read`.
+- **Additional AsyncAPI adapters**: inbound HTTP webhooks (signature verification, replay
+  protection) and broker adapters (AMQP, MQTT, WebSocket).
+- **Cluster-wide event fan-out**: coordinate subscriptions and event delivery across clustered
+  gateway instances (Infinispan/JGroups).
+- **MCP Tasks extension**: task completion notifications for long-running asynchronous backend
+  operations ([Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview)).
+- **Triggers & Events spec alignment**: track updates as the upstream extension stabilises.
 
 ### References
 
