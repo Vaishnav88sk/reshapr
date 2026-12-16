@@ -149,6 +149,10 @@ class WebhookDeliveryTest {
    }
 
    private void expose(String id, String apiKey, boolean audit) {
+      expose(id, apiKey, audit, List.of());
+   }
+
+   private void expose(String id, String apiKey, boolean audit, List<ArtifactEntry> attachedArtifacts) {
       ServiceEntry service = new ServiceEntry(id + "-svc", "acme", "Orders", "1.0.0", "ASYNC", List.of(
             new OperationEntry("onOrderCreated", "SEND", "orders.created", "OrderCreated", "OrderCreated"),
             new OperationEntry("createOrder", "RECEIVE", "orders.commands.create", "CreateOrder", "CreateOrder")));
@@ -156,7 +160,7 @@ class WebhookDeliveryTest {
             List.of(), List.of(), apiKey, null, null, audit, null, null, ToolExposureMode.TOOLS);
       registry.addExposition(new ExpositionEntry(id, id, service, config,
             new ArtifactEntry(id + "-art", "orders.yaml", "orders.yaml", ArtifactEntryType.ASYNC_API_SPEC, true,
-                  EventHubFixture.SPEC), List.of()));
+                  EventHubFixture.SPEC), attachedArtifacts));
    }
 
    private ValidatableResponse call(String exposition, String apiKey, String method, String params) {
@@ -419,5 +423,47 @@ class WebhookDeliveryTest {
       assertEquals(0, webhooks.size());
       append("{\"orderId\":\"9\"}");
       assertNull(events.poll(1, TimeUnit.SECONDS));
+   }
+
+   @Test
+   void deliversFilteredEventPayloadsOverSignedWebhook() throws Exception {
+      String filtersYaml = """
+            apiVersion: reshapr.io/v1alpha1
+            kind: ToolsOutputFilters
+            service:
+              name: Orders
+              version: '1.0.0'
+            filters:
+              orderCreated:
+                jsonRetain:
+                  - /orderId
+                  - /customer/name
+                compact: true
+            """;
+      ArtifactEntry filterArtifact = new ArtifactEntry("wh-tof-1", "filters.yaml", null,
+            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
+      expose("wh-filter", API_KEY, false, List.of(filterArtifact));
+
+      call("wh-filter", API_KEY, "events/subscribe", subscribeParams(SECRET, "")).statusCode(200);
+      append("{\"orderId\":\"55\",\"org\":\"foobar\",\"secretToken\":\"never-send\","
+            + "\"customer\":{\"name\":\"Alice\",\"ssn\":\"123-45-6789\",\"emptyNote\":\"\"}}");
+
+      Delivery delivered = events.poll(10, TimeUnit.SECONDS);
+      assertNotNull(delivered, "Expected filtered webhook event delivery");
+
+      // Signature must be computed over the filtered body.
+      String expectedSig = WebhookSigner.sign(SECRET, delivered.headers().get("webhook-id"),
+            Long.parseLong(delivered.headers().get("webhook-timestamp")), delivered.body());
+      assertEquals(expectedSig, delivered.headers().get("webhook-signature"));
+
+      JsonNode data = delivered.json().get("data");
+      assertEquals("55", data.get("orderId").asText());
+      assertEquals("Alice", data.get("customer").get("name").asText());
+      assertFalse(data.has("secretToken"));
+      assertFalse(data.get("customer").has("ssn"));
+      assertFalse(data.get("customer").has("emptyNote"));
+
+      call("wh-filter", API_KEY, "events/unsubscribe",
+            "\"name\":\"orderCreated\",\"delivery\":{\"url\":\"" + url + "\"}").statusCode(200);
    }
 }

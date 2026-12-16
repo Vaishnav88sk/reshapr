@@ -668,4 +668,140 @@ class ToolsOutputFiltersApplierTest {
       assertTrue(result.get("middleName").isNull());
       assertEquals("", result.get("bio").asText());
    }
+
+   @Test
+   void testApplyFilterToDataReturnsJsonNodeAndSupportsToonAndFallback() {
+      String artifactContent = """
+            apiVersion: reshapr.io/v1alpha1
+            kind: ToolsOutputFilters
+            service:
+              name: Orders API
+              version: '1.0.0'
+            filters:
+              orderCreated:
+                jsonRetain:
+                  - /orderId
+                  - /items/name
+                compact: true
+              orderToon:
+                jsonRetain:
+                  - /orderId
+                convertToToon: true
+              brokenFilter:
+                jsonPatches:
+                  - op: remove
+                    path: /doesNotExist
+            """;
+      ServiceEntry service = new ServiceEntry("svc-1", "org-1", "Orders API", "1.0.0", "ASYNC", null);
+      ArtifactEntry artifact = new ArtifactEntry("art-data", "filters.yaml", null,
+            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, artifactContent);
+      WorkCache cache = new WorkCache(100);
+      ToolsOutputFiltersApplier applier = new ToolsOutputFiltersApplier(service, List.of(artifact), cache);
+
+      String payload = """
+            {
+              "orderId": "ord-42",
+              "secretToken": "do-not-expose",
+              "emptyNote": "",
+              "items": [
+                {"name": "Book", "internalSku": "x1"},
+                {"name": "Pen", "internalSku": "x2"}
+              ]
+            }
+            """;
+      Object filtered = applier.applyFilterToData("orderCreated", payload);
+      assertInstanceOf(JsonNode.class, filtered);
+      JsonNode node = (JsonNode) filtered;
+      assertEquals("ord-42", node.get("orderId").asText());
+      assertFalse(node.has("secretToken"));
+      assertEquals(2, node.get("items").size());
+      assertEquals("Book", node.get("items").get(0).get("name").asText());
+      assertFalse(node.get("items").get(0).has("internalSku"));
+
+      // Toon returns a String.
+      Object toon = applier.applyFilterToData("orderToon", payload);
+      assertInstanceOf(String.class, toon);
+      assertTrue(((String) toon).contains("ord-42"));
+      assertFalse(((String) toon).contains("secretToken"));
+
+      // Non-JSON passes through as raw String.
+      assertEquals("plain-text-event", applier.applyFilterToData("orderCreated", "plain-text-event"));
+
+      // Failing JSON patch falls back to unmodified original JsonNode.
+      Object fallback = applier.applyFilterToData("brokenFilter", "{\"orderId\":\"ord-42\",\"keep\":true}");
+      assertInstanceOf(JsonNode.class, fallback);
+      assertEquals("ord-42", ((JsonNode) fallback).get("orderId").asText());
+      assertTrue(((JsonNode) fallback).get("keep").asBoolean());
+   }
+
+   @Test
+   void testOverlappingRetainPathsPreserveBoth() throws Exception {
+      String artifactContent = """
+            apiVersion: reshapr.io/v1alpha1
+            kind: ToolsOutputFilters
+            service:
+              name: Test API
+              version: '1.0.0'
+            filters:
+              overlapping:
+                jsonRetain:
+                  - /userInfo
+                  - /userInfo/name
+            """;
+      ServiceEntry service = new ServiceEntry("svc-1", "org-1", "Test API", "1.0.0", "REST", null);
+      ArtifactEntry artifact = new ArtifactEntry("art-overlap", "filters.yaml", null,
+            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, artifactContent);
+      ToolsOutputFiltersApplier applier = new ToolsOutputFiltersApplier(service, List.of(artifact), new WorkCache(100));
+
+      String filtered = applier.applyFilter("overlapping",
+            "{\"userInfo\":{\"name\":\"Alice\",\"role\":\"admin\"},\"secret\":\"nope\"}");
+      JsonNode result = MAPPER.readTree(filtered);
+      assertFalse(result.has("secret"));
+      assertEquals("Alice", result.get("userInfo").get("name").asText());
+      assertEquals("admin", result.get("userInfo").get("role").asText());
+   }
+
+   @Test
+   void testStreamingRetainAndInlineCompactEdgeCases() throws Exception {
+      String artifactContent = """
+            apiVersion: reshapr.io/v1alpha1
+            kind: ToolsOutputFilters
+            service:
+              name: Test API
+              version: '1.0.0'
+            filters:
+              retainOnly:
+                jsonRetain:
+                  - /userInfo/name
+                  - /tags
+              retainAndCompact:
+                jsonRetain:
+                  - /userInfo/name
+                  - /emptyBranch/note
+                  - /items/name
+                compact: true
+            """;
+      ServiceEntry service = new ServiceEntry("svc-1", "org-1", "Test API", "1.0.0", "REST", null);
+      ArtifactEntry artifact = new ArtifactEntry("art-edge", "filters.yaml", null,
+            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, artifactContent);
+      ToolsOutputFiltersApplier applier = new ToolsOutputFiltersApplier(service, List.of(artifact), new WorkCache(100));
+
+      // Non-container value on intermediate path segment is omitted cleanly in zero-DOM streaming mode.
+      String nonObjectIntermediate = applier.applyFilter("retainOnly",
+            "{\"userInfo\":\"not-an-object\",\"tags\":[\"a\",\"b\"],\"extra\":123}");
+      JsonNode node1 = MAPPER.readTree(nonObjectIntermediate);
+      assertFalse(node1.has("userInfo"));
+      assertFalse(node1.has("extra"));
+      assertEquals(2, node1.get("tags").size());
+
+      // Inline compaction removes branches that become empty after pruning sparse fields.
+      String compacted = applier.applyFilter("retainAndCompact",
+            "{\"userInfo\":{\"name\":\"Bob\"},\"emptyBranch\":{\"note\":\"\"},"
+                  + "\"items\":[{\"name\":\"ok\"},{\"name\":\"\"}]}");
+      JsonNode node2 = MAPPER.readTree(compacted);
+      assertEquals("Bob", node2.get("userInfo").get("name").asText());
+      assertFalse(node2.has("emptyBranch"));
+      assertEquals(1, node2.get("items").size());
+      assertEquals("ok", node2.get("items").get(0).get("name").asText());
+   }
 }

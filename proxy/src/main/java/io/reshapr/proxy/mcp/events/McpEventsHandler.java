@@ -16,6 +16,7 @@
 package io.reshapr.proxy.mcp.events;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.reshapr.json.ObjectMapperFactory;
 import io.reshapr.proxy.events.EventHub;
 import io.reshapr.proxy.events.EventStream;
 import io.reshapr.proxy.events.EventSubscription;
@@ -60,10 +61,13 @@ public class McpEventsHandler {
    private static final long HEARTBEAT_MIN_MS = 1000;
    private static final long HEARTBEAT_MAX_MS = 60000;
 
+   private static final TypeReference<Map<String, Object>> MAP_TYPE_REF = new TypeReference<>() {
+   };
+
    private final EventHub eventHub;
    private final WorkCache workCache;
    private final WebhookRegistry webhooks;
-   private final ObjectMapper mapper = new ObjectMapper();
+   private final ObjectMapper mapper = ObjectMapperFactory.getJsonObjectMapper();
 
    /**
     * Creates a new MCP Events handler with the given event hub and work cache.
@@ -301,8 +305,7 @@ public class McpEventsHandler {
 
    private Map<String, Object> arguments(JsonNode params) {
       return params.path("arguments").isObject()
-            ? mapper.convertValue(params.get("arguments"), new TypeReference<Map<String, Object>>() {
-      }) : Map.of();
+            ? mapper.convertValue(params.get("arguments"), MAP_TYPE_REF) : Map.of();
    }
 
    private static McpSchema.JSONRPCResponse webhookError(McpSchema.JSONRPCRequest request,
@@ -422,8 +425,7 @@ public class McpEventsHandler {
    private void writeNotification(OutputStream out, BooleanSupplier clientGone, String method, Object params) throws IOException {
       writeSse(out, clientGone, mapper.writeValueAsString(
             new McpSchema.JSONRPCNotification(McpSchema.JSONRPC_VERSION, method,
-                  mapper.convertValue(params, new TypeReference<Map<String, Object>>() {
-                  }))));
+                  mapper.convertValue(params, MAP_TYPE_REF))));
    }
 
    /**

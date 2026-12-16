@@ -1,10 +1,14 @@
 package io.reshapr.proxy.mcp.events;
 
+import io.reshapr.proxy.events.BrokerCapabilities;
 import io.reshapr.proxy.events.EventHubFixture;
 import io.reshapr.proxy.events.EventSubscription;
 import io.reshapr.proxy.mcp.McpSchema;
 import io.reshapr.proxy.mcp.ReshaprResourcesMcpResourceBuilder;
 import io.reshapr.proxy.mcp.WorkCache;
+import io.reshapr.proxy.registry.ArtifactEntry;
+import io.reshapr.proxy.registry.ArtifactEntryType;
+import io.reshapr.proxy.registry.ExpositionEntry;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
@@ -76,6 +80,54 @@ class AsyncAPIMcpEventsTest {
       var channel = document.getChannelForOperation("onOrderCreated");
       assertEquals("orders.created", channel.address());
       assertEquals("prod-orders-v2", channel.bindings().get("kafka").get("topic").asText());
+   }
+
+   @Test
+   void outputFiltersSlimEventPayloadsForOccurrencesAndResourceRead() throws Exception {
+      String filtersYaml = """
+            apiVersion: reshapr.io/v1alpha1
+            kind: ToolsOutputFilters
+            service:
+              name: Orders
+              version: '1.0.0'
+            filters:
+              orderCreated:
+                jsonRetain:
+                  - /orderId
+                  - /org
+                compact: true
+            """;
+      ArtifactEntry filterArtifact = new ArtifactEntry("tof-events-1", "filters.yaml", null,
+            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
+      ExpositionEntry filteredExpo = new ExpositionEntry(f.exposition.id(), f.exposition.name(),
+            f.exposition.service(), f.exposition.configuration(), f.exposition.mainArtifact(),
+            List.of(filterArtifact));
+
+      // Converter occurrence (used by events/poll, events/stream, and webhooks).
+      AsyncAPIMcpEventConverter converter = new AsyncAPIMcpEventConverter(filteredExpo, workCache, f.mapper,
+            new BrokerCapabilities(true, true, true, false), true);
+      McpEventsSchema.EventOccurrence occurrence = converter.toOccurrence("orderCreated", "evt-1", 1000L,
+            "{\"orderId\":\"42\",\"org\":\"foobar\",\"internalSecret\":\"top-secret\",\"emptyNote\":\"\"}", "c1");
+      assertInstanceOf(JsonNode.class, occurrence.data());
+      JsonNode data = (JsonNode) occurrence.data();
+      assertEquals("42", data.get("orderId").asText());
+      assertEquals("foobar", data.get("org").asText());
+      assertFalse(data.has("internalSecret"));
+      assertFalse(data.has("emptyNote"));
+
+      // Resource read path (used by subscriptions/listen + resources/read).
+      f.hub.subscribe(f.exposition, "alice", "sub-filter", null);
+      f.broker.emit("orders.created",
+            "{\"orderId\":\"99\",\"org\":\"foobar\",\"internalSecret\":\"hide-me\",\"note\":null}");
+      AsyncAPIEventsMcpResourceBuilder resourceBuilder = new AsyncAPIEventsMcpResourceBuilder(filteredExpo,
+            new ReshaprResourcesMcpResourceBuilder(filteredExpo.service(), List.of(), workCache, f.mapper, null),
+            workCache, f.mapper, f.hub, "alice", "sub-filter");
+      JsonNode body = readBody(resourceBuilder, new McpSchema.ReadResourceRequest("events://orderCreated"));
+      assertEquals(1, body.get("events").size());
+      JsonNode payload = body.get("events").get(0).get("payload");
+      assertEquals("99", payload.get("orderId").asText());
+      assertFalse(payload.has("internalSecret"));
+      assertFalse(payload.has("note"));
    }
 
    private AsyncAPIEventsMcpResourceBuilder builder(String subscriptionId) {

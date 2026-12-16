@@ -356,4 +356,95 @@ class EventsEndpointTest {
             .post("/mcp/{id}", "events-exp4")
             .then().body("error.code", equalTo(McpEventsSchema.ErrorCodes.EVENT_NOT_FOUND));
    }
+
+   @Test
+   void eventsPollAppliesAttachedOutputFilters() {
+      String filtersYaml = """
+            apiVersion: reshapr.io/v1alpha1
+            kind: ToolsOutputFilters
+            service:
+              name: Orders
+              version: '1.0.0'
+            filters:
+              orderCreated:
+                jsonRetain:
+                  - /orderId
+                compact: true
+            """;
+      ServiceEntry service = new ServiceEntry("events-svc5", "acme", "Orders", "1.0.0", "ASYNC", List.of(
+            new OperationEntry("onOrderCreated", "SEND", "orders.created", "OrderCreated", "OrderCreated")));
+      ConfigurationEntry config = new ConfigurationEntry("events-cfg5", "cfg", "kafka://broker:9092", null,
+            List.of(), List.of(), null, null, null);
+      ArtifactEntry filterArtifact = new ArtifactEntry("events-tof5", "filters.yaml", null,
+            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
+      registry.addExposition(new ExpositionEntry("events-exp5", "events5", service, config,
+            new ArtifactEntry("events-art5", "orders.yaml", "orders.yaml", ArtifactEntryType.ASYNC_API_SPEC, true,
+                  EventHubFixture.SPEC), List.of(filterArtifact)));
+      FakeEventBroker.LOG.put("orders.created", new java.util.concurrent.CopyOnWriteArrayList<>());
+
+      String cursor = given().contentType(ContentType.JSON)
+            .header(McpSchema.HEADER_PROTOCOL_VERSION, McpSchema.PROTOCOL_VERSION_STATELESS)
+            .body(pollBody(1, ",\"cursor\":null"))
+            .post("/mcp/{id}", "events-exp5")
+            .then().statusCode(200)
+            .extract().path("result.cursor");
+
+      FakeEventBroker.LOG.get("orders.created").add(new EventMessage(0, 1000, null, Map.of(),
+            "{\"orderId\":\"77\",\"org\":\"foobar\",\"secret\":\"must-not-leak\",\"note\":null}"));
+
+      String body = given().contentType(ContentType.JSON)
+            .header(McpSchema.HEADER_PROTOCOL_VERSION, McpSchema.PROTOCOL_VERSION_STATELESS)
+            .body(pollBody(2, ",\"arguments\":{\"org\":\"foobar\"},\"cursor\":\"" + cursor + "\""))
+            .post("/mcp/{id}", "events-exp5")
+            .then().statusCode(200)
+            .body("result.events.size()", equalTo(1))
+            .body("result.events[0].data.orderId", equalTo("77"))
+            .extract().asString();
+      assertFalse(body.contains("must-not-leak"), "Filtered field leaked in poll response: " + body);
+      assertFalse(body.contains("\"note\""), "Null field was not compacted in poll response: " + body);
+   }
+
+   @Test
+   void eventsStreamAppliesAttachedOutputFilters() throws Exception {
+      String filtersYaml = """
+            apiVersion: reshapr.io/v1alpha1
+            kind: ToolsOutputFilters
+            service:
+              name: Orders
+              version: '1.0.0'
+            filters:
+              orderCreated:
+                jsonRetain:
+                  - /orderId
+                  - /items/name
+                compact: true
+            """;
+      ServiceEntry service = new ServiceEntry("events-svc6", "acme", "Orders", "1.0.0", "ASYNC", List.of(
+            new OperationEntry("onOrderCreated", "SEND", "orders.created", "OrderCreated", "OrderCreated")));
+      ConfigurationEntry config = new ConfigurationEntry("events-cfg6", "cfg", "kafka://broker:9092", null,
+            List.of(), List.of(), null, null, null);
+      ArtifactEntry filterArtifact = new ArtifactEntry("events-tof6", "filters.yaml", null,
+            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
+      registry.addExposition(new ExpositionEntry("events-exp6", "events6", service, config,
+            new ArtifactEntry("events-art6", "orders.yaml", "orders.yaml", ArtifactEntryType.ASYNC_API_SPEC, true,
+                  EventHubFixture.SPEC), List.of(filterArtifact)));
+      FakeEventBroker.LOG.put("orders.created", new java.util.concurrent.CopyOnWriteArrayList<>());
+
+      List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+      openStream("events-exp6", 21, ",\"arguments\":{\"org\":\"foobar\"},\"heartbeatMs\":1000", lines);
+      await(lines, "notifications/events/active");
+
+      FakeEventBroker.LOG.get("orders.created").add(new EventMessage(0, 1000, null, Map.of(),
+            "{\"orderId\":\"88\",\"org\":\"foobar\",\"secret\":\"stream-secret\",\"empty\":\"\","
+                  + "\"items\":[{\"name\":\"Widget\",\"cost\":999}]}"));
+      FakeEventBroker.emit("orders.created", "wake");
+      await(lines, "\"orderId\":\"88\"");
+
+      String eventLine = lines.stream().filter(l -> l.contains("events/event")).findFirst().orElseThrow();
+      assertTrue(eventLine.contains("\"name\":\"Widget\""), eventLine);
+      assertFalse(eventLine.contains("stream-secret"), "Filtered field leaked in SSE stream: " + eventLine);
+      assertFalse(eventLine.contains("\"cost\""), "Unretained nested field leaked in SSE stream: " + eventLine);
+      assertFalse(eventLine.contains("\"empty\""), "Empty string was not compacted in SSE stream: " + eventLine);
+      assertTrue(eventHub.cancel("events-exp6", "anonymous", "21"));
+   }
 }

@@ -19,11 +19,11 @@ import io.reshapr.proxy.events.Channel;
 import io.reshapr.proxy.events.ChannelInfo;
 import io.reshapr.proxy.events.BrokerCapabilities;
 import io.reshapr.proxy.mcp.WorkCache;
+import io.reshapr.proxy.mcp.filters.ToolsOutputFiltersApplier;
 import io.reshapr.proxy.registry.ExpositionEntry;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.Nullable;
 import org.jboss.logging.Logger;
@@ -53,6 +53,7 @@ public class AsyncAPIMcpEventConverter {
    private final ObjectMapper mapper;
    private final BrokerCapabilities capabilities;
    private final boolean webhook;
+   private final @Nullable ToolsOutputFiltersApplier outputFilters;
 
    /**
     * Builds a converter for the given exposition, using the given work cache and mapper, and the given broker capabilities.
@@ -70,11 +71,41 @@ public class AsyncAPIMcpEventConverter {
       this.mapper = mapper;
       this.capabilities = capabilities;
       this.webhook = webhook;
+      this.outputFilters = exposition != null && workCache != null
+            && ToolsOutputFiltersApplier.hasFilterArtifact(exposition.attachedArtifacts())
+            ? new ToolsOutputFiltersApplier(exposition.service(), exposition.attachedArtifacts(), workCache)
+            : null;
    }
 
    /** The event types exposed by the exposition; none when the broker offers neither poll nor push. */
    public List<McpEventsSchema.EventType> listEventTypes() {
-      List<String> delivery = new ArrayList<>();
+      List<String> delivery = deliveryModes();
+      if (delivery.isEmpty()) {
+         return List.of();
+      }
+      List<McpEventsSchema.EventType> types = new ArrayList<>();
+      for (Channel channel : AsyncAPIChannels.channels(exposition, workCache, false)) {
+         types.add(toEventType(channel, delivery));
+      }
+      return types;
+   }
+
+   @Nullable
+   public McpEventsSchema.EventType findEventType(String name) {
+      List<String> delivery = deliveryModes();
+      if (delivery.isEmpty()) {
+         return null;
+      }
+      for (Channel channel : AsyncAPIChannels.channels(exposition, workCache, false)) {
+         if (channel.info().key().equals(name)) {
+            return toEventType(channel, delivery);
+         }
+      }
+      return null;
+   }
+
+   private List<String> deliveryModes() {
+      List<String> delivery = new ArrayList<>(3);
       if (capabilities.replay()) {
          delivery.add(McpEventsSchema.DELIVERY_POLL);
       }
@@ -84,30 +115,26 @@ public class AsyncAPIMcpEventConverter {
       if (capabilities.push() && webhook) {
          delivery.add(McpEventsSchema.DELIVERY_WEBHOOK);
       }
-      if (delivery.isEmpty()) {
-         return List.of();
-      }
-      List<McpEventsSchema.EventType> types = new ArrayList<>();
-      for (Channel channel : AsyncAPIChannels.channels(exposition, workCache, false)) {
-         ChannelInfo info = channel.info();
-         String description = info.description() != null ? info.description()
-               : "Events published on '" + info.address() + "'";
-         types.add(new McpEventsSchema.EventType(info.key(), description, delivery,
-               getInputSchemaNode(info.payloadSchema()), info.payloadSchema()));
-      }
-      return types;
+      return delivery;
    }
 
-   @Nullable
-   public McpEventsSchema.EventType findEventType(String name) {
-      return listEventTypes().stream().filter(type -> type.name().equals(name)).findFirst().orElse(null);
+   private McpEventsSchema.EventType toEventType(Channel channel, List<String> delivery) {
+      ChannelInfo info = channel.info();
+      String description = info.description() != null ? info.description()
+            : "Events published on '" + info.address() + "'";
+      return new McpEventsSchema.EventType(info.key(), description, delivery,
+            getInputSchemaNode(info.payloadSchema()), info.payloadSchema());
    }
 
-   /** An event occurrence as carried on the wire; the data is the payload as JSON when it is, else a string. */
+   /**
+    * An event occurrence as carried on the wire; output filters attached to the exposition are applied
+    * before returning the data (JSON when it is, else a string).
+    */
    public McpEventsSchema.EventOccurrence toOccurrence(String name, String eventId, long timestamp, String payload,
                                                        @Nullable String cursor) {
+      Object data = outputFilters != null ? outputFilters.applyFilterToData(name, payload) : parseData(payload);
       return new McpEventsSchema.EventOccurrence(eventId, name, Instant.ofEpochMilli(timestamp).toString(),
-            parseData(payload), cursor);
+            data, cursor);
    }
 
    /** The payload as JSON when it is, else as a plain string. */
