@@ -116,6 +116,24 @@ java --enable-preview -jar target/benchmarks.jar "ProxyServiceCallBackendBenchma
      -p proxyImpl=current,optimized -prof gc -rf json -rff results-proxy.json
 ```
 
+### `EventsOutputFilterBenchmark`
+
+Measures `ToolsOutputFiltersApplier` and `AsyncAPIMcpEventConverter.toOccurrence()` (average time +
+GC heap allocations). Compares the pre-optimization baseline (per-call `ObjectNode` merge, regex
+path splitting, exception-based array index detection, subtree `deepCopy()`, and double JSON
+round-trip) against the compiled filter, zero-DOM `JsonParser → JsonGenerator` streaming, and
+inline-compaction single-pass paths.
+
+Measurement axes:
+
+| Axis | Values |
+|---|---|
+| `payloadSize` | `SMALL` (~600 B) / `MEDIUM` (~4 KiB) / `LARGE` (~15 KiB) |
+| `filterMode` | `RETAIN_ONLY` / `RETAIN_COMPACT` / `RETAIN_PATCH_COMPACT` / `TOON` |
+| Cache lifecycle | `warmCache` (reused converter: streams/webhooks) / `warmCacheFreshConverter` (`events/poll`) / `coldCache` (YAML parse + compile) |
+
+Convenience script: `run-events-filter-bench.sh`.
+
 ## End-to-end benchmarks (`run-e2e-rest-bench.sh`, `run-e2e-graphql-bench.sh`, `run-e2e-grpc-bench.sh`)
 
 The JMH benchmarks above isolate single components in-JVM. The **end-to-end benchmarks** measure

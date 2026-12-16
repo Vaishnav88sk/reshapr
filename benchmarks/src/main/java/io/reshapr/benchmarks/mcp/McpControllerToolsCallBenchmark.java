@@ -140,7 +140,7 @@ public class McpControllerToolsCallBenchmark {
          // The naive converter short-circuits any parsing/proxying: only controller logic is measured.
          McpToolConverter naiveConverter = new NaiveMcpToolConverter();
          ToolCallExecutor toolCallExecutor = new ToolCallExecutor(registry, null, null,
-               workCache, proxyStub, null) {
+               workCache, proxyStub, null, null) {
             @Override
             public McpToolConverter buildMcpToolConverter(ExpositionEntry exposition) {
                return naiveConverter;

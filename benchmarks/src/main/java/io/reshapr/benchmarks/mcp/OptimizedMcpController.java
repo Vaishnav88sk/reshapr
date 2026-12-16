@@ -97,7 +97,7 @@ public class OptimizedMcpController extends McpController {
    public OptimizedMcpController(GatewayRegistry gatewayRegistry, SessionStore sessionStore,
                                  WorkCache workCache, ProxyService proxyService, ToolCallExecutor toolCallExecutor,
                                  AuditLogger auditLogger) {
-      super(gatewayRegistry, sessionStore, workCache, proxyService, toolCallExecutor, auditLogger);
+      super(gatewayRegistry, sessionStore, workCache, proxyService, toolCallExecutor, auditLogger, null, null);
       this.gatewayRegistry = gatewayRegistry;
       this.sessionStore = sessionStore;
       this.toolCallExecutor = toolCallExecutor;

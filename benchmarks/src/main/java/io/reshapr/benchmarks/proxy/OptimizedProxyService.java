@@ -82,7 +82,7 @@ public class OptimizedProxyService extends ProxyService {
    @Override
    @WithSpan(kind = SpanKind.CLIENT)
    protected HttpResponse<byte[]> doCallBackend(Map<String, List<String>> requestHeaders, HttpRequest.Builder requestBuilder,
-                                                @SpanAttribute("backendEndpoint") String backendEndpoint) throws IOException, InterruptedException {
+                                                @SpanAttribute("backendEndpoint") String backendEndpoint, long limit) throws IOException, InterruptedException {
 
       // Inject OpenTelemetry tracing headers here to get correct parent (this current client span).
       HeadersUtil.injectTracingHeaders(requestHeaders);

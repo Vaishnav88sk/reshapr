@@ -43,7 +43,8 @@ public interface ControllerFactory {
 
    /** Registry of controller implementations under benchmark, keyed by the {@code controllerImpl} param. */
    Map<String, ControllerFactory> FACTORIES = Map.of(
-         "current", McpController::new,
+         "current", (registry, sessions, cache, proxy, executor, audit) ->
+               new McpController(registry, sessions, cache, proxy, executor, audit, null, null),
          "optimized", OptimizedMcpController::new
    );
 
