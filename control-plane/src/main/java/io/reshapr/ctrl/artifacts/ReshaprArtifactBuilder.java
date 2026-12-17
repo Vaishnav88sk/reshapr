@@ -63,7 +63,8 @@ public class ReshaprArtifactBuilder {
          "CustomTools-reshapr.io/v1alpha1", "/schemas/CustomTools-v1alpha1-schema.json",
          "Resources-reshapr.io/v1alpha1", "/schemas/Resources-v1alpha1-schema.json",
          "ToolsOutputFilters-reshapr.io/v1alpha1", "/schemas/ToolsOutputFilters-v1alpha1-schema.json",
-         "Skills-reshapr.io/v1alpha1", "/schemas/Skills-v1alpha1-schema.json"
+         "Skills-reshapr.io/v1alpha1", "/schemas/Skills-v1alpha1-schema.json",
+         "EventsFilters-reshapr.io/v1alpha1", "/schemas/EventsFilters-v1alpha1-schema.json"
    );
 
    private static final Map<String, ArtifactType> KIND_VERSIONS_TYPES = Map.of(
@@ -71,7 +72,8 @@ public class ReshaprArtifactBuilder {
          "CustomTools-reshapr.io/v1alpha1", ArtifactType.RESHAPR_CUSTOM_TOOLS,
          "Resources-reshapr.io/v1alpha1", ArtifactType.RESHAPR_RESOURCES,
          "ToolsOutputFilters-reshapr.io/v1alpha1", ArtifactType.RESHAPR_TOOLS_OUTPUT_FILTERS,
-         "Skills-reshapr.io/v1alpha1", ArtifactType.RESHAPR_SKILLS
+         "Skills-reshapr.io/v1alpha1", ArtifactType.RESHAPR_SKILLS,
+         "EventsFilters-reshapr.io/v1alpha1", ArtifactType.RESHAPR_EVENTS_FILTERS
    );
 
    private static final ObjectMapper SCHEMA_MAPPER = new ObjectMapper()
@@ -201,7 +203,8 @@ public class ReshaprArtifactBuilder {
             collectFieldNames(artifactNode.get("resources"), capabilities);
             collectFieldNames(artifactNode.get("resourceTemplates"), capabilities);
          }
-         case RESHAPR_TOOLS_OUTPUT_FILTERS -> collectFieldNames(artifactNode.get("filters"), capabilities);
+         case RESHAPR_TOOLS_OUTPUT_FILTERS, RESHAPR_EVENTS_FILTERS ->
+               collectFieldNames(artifactNode.get("filters"), capabilities);
          case RESHAPR_SKILLS -> collectFieldNames(artifactNode.get("skills"), capabilities);
          default -> {
             // Non-custom artifact: no capabilities to extract.

@@ -401,4 +401,27 @@ class ReshaprArtifactBuilderTest {
       assertEquals(ArtifactType.RESHAPR_SKILLS, artifact.type);
       assertEquals(List.of("pastry-ordering", "unlinked-skill"), artifact.capabilities);
    }
+
+   @Test
+   void testValidParsingEventsFilters() throws Exception {
+      File filtersFile = new File(
+            getClass().getResource("/io/reshapr/ctrl/artifacts/events-filters-valid.yaml").getFile());
+
+      ReshaprArtifactBuilder.ArtifactWithServiceRef ref =
+            ReshaprArtifactBuilder.parseArtifact("events-filters-valid.yaml", filtersFile);
+
+      assertEquals("Orders API", ref.serviceName());
+      assertEquals("1.0.0", ref.serviceVersion());
+      assertEquals(ArtifactType.RESHAPR_EVENTS_FILTERS, ref.artifact().type);
+      assertEquals(List.of("orderCreated", "orderCancelled"), ref.artifact().capabilities);
+   }
+
+   @Test
+   void testInvalidParsingEventsFilters() {
+      File filtersFile = new File(
+            getClass().getResource("/io/reshapr/ctrl/artifacts/events-filters-invalid.yaml").getFile());
+
+      assertThrows(ReshaprArtifactException.class,
+            () -> ReshaprArtifactBuilder.parseArtifact("events-filters-invalid.yaml", filtersFile));
+   }
 }

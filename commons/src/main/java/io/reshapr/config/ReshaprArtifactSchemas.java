@@ -35,4 +35,7 @@ public interface ReshaprArtifactSchemas {
 
    String SKILLS_KIND = "Skills";
    String SKILLS_VERSION_V1ALPHA1 = "reshapr.io/v1alpha1";
+
+   String EVENTS_FILTERS_KIND = "EventsFilters";
+   String EVENTS_FILTERS_VERSION_V1ALPHA1 = "reshapr.io/v1alpha1";
 }

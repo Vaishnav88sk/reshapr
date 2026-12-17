@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reshapr.io/schemas/EventsFilters-v1alpha1-schema.json",
+  "title": "The EventsFilters JSON schema",
+  "description": "EventsFilters is a specification for defining filters on MCP Events payloads and schemas to slim down event data before it reaches LLMs.",
+  "required": [
+    "apiVersion",
+    "kind",
+    "service",
+    "filters"
+  ],
+  "properties": {
+    "apiVersion": {
+      "$id": "#/properties/apiVersion",
+      "type": "string",
+      "title": "The apiVersion of EventsFilters",
+      "description": "The version of EventsFilters description.",
+      "const": "reshapr.io/v1alpha1"
+    },
+    "kind": {
+      "$id": "#/properties/kind",
+      "type": "string",
+      "title": "The EventsFilters kind schema",
+      "description": "Kind marker for EventsFilters",
+      "const": "EventsFilters"
+    },
+    "service": {
+      "$id": "#/properties/service",
+      "type": "object",
+      "title": "The target Service for EventsFilters",
+      "description": "Holds reference information about the AsyncAPI Service these event filters relate to.",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "$id": "#/properties/service/properties/name",
+          "type": "string",
+          "title": "The name of Service these event filters relate to.",
+          "description": "Human readable name of the target Service for event filters."
+        },
+        "version": {
+          "$id": "#/properties/service/properties/version",
+          "type": "string",
+          "title": "The version of API these event filters relate to.",
+          "description": "Human readable version of the target Service for event filters."
+        }
+      }
+    },
+    "filters": {
+      "$id": "#/properties/filters",
+      "type": "object",
+      "title": "The Service events filters.",
+      "description": "The event filters are defined with the AsyncAPI channel key (event type name) as key.",
+      "patternProperties": {
+        "^.": {
+          "$ref": "#/definitions/filterItem"
+        }
+      },
+      "minProperties": 1
+    }
+  },
+  "definitions": {
+    "filterItem": {
+      "$id": "#/definitions/filterItem",
+      "type": "object",
+      "title": "One event filter definition",
+      "description": "One event filter definition targeting a specific event type.",
+      "anyOf": [
+        {
+          "required": ["jsonRetain"]
+        },
+        {
+          "required": ["jsonPatches"]
+        },
+        {
+          "required": ["compact"]
+        },
+        {
+          "required": ["convertToToon"]
+        }
+      ],
+      "properties": {
+        "jsonRetain": {
+          "type": "array",
+          "title": "JSON Pointer paths to retain in the event payload and schema. Only these branches are kept, everything else is removed.",
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "minItems": 1
+        },
+        "jsonPatches": {
+          "type": "array",
+          "title": "JSON Patch operations (RFC 6902) to apply on the event payload.",
+          "items": {
+            "$ref": "#/definitions/patchOperation"
+          },
+          "minItems": 1
+        },
+        "compact": {
+          "type": ["boolean", "object"],
+          "title": "Whether to compact the event payload by recursively removing sparse values (null, empty strings, empty arrays, empty objects)."
+        },
+        "convertToToon": {
+          "type": "boolean",
+          "title": "Whether to convert the final JSON event payload to Toon format for a more compact LLM-friendly representation."
+        }
+      }
+    },
+    "patchOperation": {
+      "$id": "#/definitions/patchOperation",
+      "type": "object",
+      "title": "A JSON Patch operation as per RFC 6902.",
+      "required": [
+        "op",
+        "path"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": ["add", "remove", "replace", "move", "copy", "test"]
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "value": {},
+        "from": {
+          "type": "string",
+          "pattern": "^/"
+        }
+      }
+    }
+  }
+}
+

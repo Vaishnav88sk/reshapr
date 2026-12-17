@@ -165,6 +165,7 @@ enum ArtifactType {
   RESHAPR_TOOLS_OUTPUT_FILTERS = 9; // Reshapr tools output filters
   RESHAPR_SKILLS = 10; // Reshapr skills (Skills over MCP)
   ASYNC_API_SPEC = 11; // AsyncAPI specification
+  RESHAPR_EVENTS_FILTERS = 12; // Reshapr events filters
 }
 
 // Artifact represents an artifact associated with a service.

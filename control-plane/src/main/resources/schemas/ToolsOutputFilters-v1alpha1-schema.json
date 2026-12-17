@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://reshapr.io/schemas/ToolsOutputFilters-v1alpha1-schema.json",
   "title": "The ToolsOutputFilters JSON schema",
-  "description": "ToolsOutputFilters is a specification for defining output filters on MCP tool responses and AsyncAPI event payloads to slim down payloads before they reach LLMs.",
+  "description": "ToolsOutputFilters is a specification for defining output filters on MCP tools responses to slim down payloads before they reach LLMs.",
   "required": [
     "apiVersion",
     "kind",
@@ -51,8 +51,8 @@
     "filters": {
       "$id": "#/properties/filters",
       "type": "object",
-      "title": "The Service tools and events output filters.",
-      "description": "Output filters keyed by MCP tool name or AsyncAPI event channel key.",
+      "title": "The Service tools output filters.",
+      "description": "The output filters are defined with tool name as key.",
       "patternProperties": {
         "^.": {
           "$ref": "#/definitions/filterItem"
@@ -66,7 +66,7 @@
       "$id": "#/definitions/filterItem",
       "type": "object",
       "title": "One output filter definition",
-      "description": "One output filter definition targeting a specific MCP tool or AsyncAPI event channel.",
+      "description": "One output filter definition targeting a specific tool.",
       "anyOf": [
         {
           "required": ["jsonRetain"]

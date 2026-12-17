@@ -121,6 +121,7 @@ public interface Mappers {
    @ValueMapping(source = "RESHAPR_RESOURCES", target = "RESHAPR_RESOURCES")
    @ValueMapping(source = "RESHAPR_TOOLS_OUTPUT_FILTERS", target = "RESHAPR_TOOLS_OUTPUT_FILTERS")
    @ValueMapping(source = "RESHAPR_SKILLS", target = "RESHAPR_SKILLS")
+   @ValueMapping(source = "RESHAPR_EVENTS_FILTERS", target = "RESHAPR_EVENTS_FILTERS")
    @ValueMapping(source = "UNRECOGNIZED", target = "JSON_FRAGMENT")
    public ArtifactEntryType toArtifactEntryType(ArtifactType artifactType);
 }

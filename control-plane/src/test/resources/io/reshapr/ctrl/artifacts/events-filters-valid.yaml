@@ -1,0 +1,16 @@
+apiVersion: reshapr.io/v1alpha1
+kind: EventsFilters
+service:
+  name: Orders API
+  version: '1.0.0'
+filters:
+  orderCreated:
+    jsonRetain:
+      - /orderId
+      - /customer/name
+    compact: true
+  orderCancelled:
+    jsonPatches:
+      - op: remove
+        path: /internalReason
+
