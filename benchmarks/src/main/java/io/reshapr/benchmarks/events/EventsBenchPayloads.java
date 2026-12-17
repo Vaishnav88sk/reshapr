@@ -26,11 +26,13 @@ import java.nio.charset.StandardCharsets;
 /**
  * Deterministic payload and fixture loader for {@link EventsOutputFilterBenchmark}.
  * Everything is built once during trial setup so the benchmark loop only measures filtering work.
+ * @author vaishnav
  */
 public final class EventsBenchPayloads {
 
    public static final String ASYNC_SPEC_RESOURCE = "/events/orders-asyncapi.yaml";
-   public static final String FILTERS_RESOURCE = "/events/orders-output-filters.yaml";
+   public static final String TOOLS_FILTERS_RESOURCE = "/events/orders-output-filters.yaml";
+   public static final String EVENTS_FILTERS_RESOURCE = "/events/orders-events-filters.yaml";
 
    /** Event payload size presets: ~600 B / ~4 KiB / ~15 KiB of JSON. */
    public enum PayloadSize {

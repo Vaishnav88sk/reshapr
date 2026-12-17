@@ -36,6 +36,7 @@ import java.util.Set;
  * Snapshot of the pre-optimization {@code ToolsOutputFiltersApplier} algorithm, kept isolated here
  * so {@link EventsOutputFilterBenchmark} can compare legacy DOM filtering against the optimized
  * compiled/streaming implementation under identical conditions.
+ * @author vaishnav
  */
 final class LegacyToolsOutputFiltersApplier {
 

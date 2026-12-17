@@ -118,11 +118,11 @@ java --enable-preview -jar target/benchmarks.jar "ProxyServiceCallBackendBenchma
 
 ### `EventsOutputFilterBenchmark`
 
-Measures `ToolsOutputFiltersApplier` and `AsyncAPIMcpEventConverter.toOccurrence()` (average time +
-GC heap allocations). Compares the pre-optimization baseline (per-call `ObjectNode` merge, regex
-path splitting, exception-based array index detection, subtree `deepCopy()`, and double JSON
-round-trip) against the compiled filter, zero-DOM `JsonParser → JsonGenerator` streaming, and
-inline-compaction single-pass paths.
+Measures `ToolsOutputFiltersApplier` and `EventsFiltersApplier` (via `AsyncAPIMcpEventConverter`
+single and batch `toOccurrences()` paths, average time + GC heap allocations). Compares the
+pre-optimization baseline (per-call `ObjectNode` merge, regex path splitting, exception-based array
+index detection, subtree `deepCopy()`, and double JSON round-trip) against the compiled filter,
+zero-DOM `JsonParser → JsonGenerator` streaming, inline compaction, and batch-filtering paths.
 
 Measurement axes:
 
@@ -130,7 +130,7 @@ Measurement axes:
 |---|---|
 | `payloadSize` | `SMALL` (~600 B) / `MEDIUM` (~4 KiB) / `LARGE` (~15 KiB) |
 | `filterMode` | `RETAIN_ONLY` / `RETAIN_COMPACT` / `RETAIN_PATCH_COMPACT` / `TOON` |
-| Cache lifecycle | `warmCache` (reused converter: streams/webhooks) / `warmCacheFreshConverter` (`events/poll`) / `coldCache` (YAML parse + compile) |
+| Cache / batch lifecycle | `warmCache` / `warmCacheFreshConverter` (`events/poll`) / `batch20` (20-event batch) / `coldCache` |
 
 Convenience script: `run-events-filter-bench.sh`.
 

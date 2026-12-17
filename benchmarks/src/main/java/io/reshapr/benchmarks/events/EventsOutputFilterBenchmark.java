@@ -17,6 +17,7 @@ package io.reshapr.benchmarks.events;
 
 import io.reshapr.json.ObjectMapperFactory;
 import io.reshapr.proxy.events.BrokerCapabilities;
+import io.reshapr.proxy.events.EventHub;
 import io.reshapr.proxy.mcp.WorkCache;
 import io.reshapr.proxy.mcp.events.AsyncAPIMcpEventConverter;
 import io.reshapr.proxy.mcp.events.McpEventsSchema;
@@ -43,23 +44,27 @@ import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Micro-benchmark for MCP Events payload filtering and {@link ToolsOutputFiltersApplier}.
+ * Micro-benchmark for {@code EventsFiltersApplier} (single &amp; batch MCP event filtering) and
+ * {@link ToolsOutputFiltersApplier} (MCP tool output filtering).
  *
- * <p>Uses the AsyncAPI and ToolsOutputFilters fixtures bundled under {@code src/main/resources/events/}
- * together with deterministic payloads from {@link EventsBenchPayloads}.</p>
+ * <p>Uses the AsyncAPI, {@code ToolsOutputFilters}, and {@code EventsFilters} fixtures bundled under
+ * {@code src/main/resources/events/} together with deterministic payloads from {@link EventsBenchPayloads}.</p>
  *
  * <p>Axes:</p>
  * <ul>
  *   <li>{@code payloadSize}: {@code SMALL} (~600 B) / {@code MEDIUM} (~4 KiB) / {@code LARGE} (~15 KiB)</li>
  *   <li>{@code filterMode}: {@code RETAIN_ONLY} / {@code RETAIN_COMPACT} / {@code RETAIN_PATCH_COMPACT} / {@code TOON}</li>
- *   <li>Cache lifecycle: {@code warmCache}, {@code warmCacheFreshConverter} (as in {@code events/poll}), and {@code coldCache}</li>
+ *   <li>Cache lifecycle: {@code warmCache}, {@code warmCacheFreshConverter} (as in {@code events/poll}),
+ *       {@code batch20} (batch filtering of 20 polled events), and {@code coldCache}</li>
  * </ul>
  *
  * <p>Run with {@code -prof gc} to capture latency ({@code us/op}) and heap allocations ({@code B/op}).</p>
+ * @author vaishnav
  */
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
@@ -86,6 +91,7 @@ public class EventsOutputFilterBenchmark {
       AsyncAPIMcpEventConverter filteredConverter;
       AsyncAPIMcpEventConverter unfilteredConverter;
       String payload;
+      List<EventHub.PolledEvent> batch20;
 
       @Setup(Level.Trial)
       public void setup() throws Exception {
@@ -95,7 +101,8 @@ public class EventsOutputFilterBenchmark {
          capabilities = new BrokerCapabilities(true, true, true, false);
 
          String asyncSpec = EventsBenchPayloads.loadResource(EventsBenchPayloads.ASYNC_SPEC_RESOURCE);
-         String filtersYaml = EventsBenchPayloads.loadResource(EventsBenchPayloads.FILTERS_RESOURCE);
+         String toolsFiltersYaml = EventsBenchPayloads.loadResource(EventsBenchPayloads.TOOLS_FILTERS_RESOURCE);
+         String eventsFiltersYaml = EventsBenchPayloads.loadResource(EventsBenchPayloads.EVENTS_FILTERS_RESOURCE);
 
          ServiceEntry service = new ServiceEntry("svc-bench", "acme", "Orders", "1.0.0", "ASYNC",
                List.of(new OperationEntry("onOrderCreated", "SEND", "orders.created", "OrderCreated", "OrderCreated")));
@@ -103,20 +110,30 @@ public class EventsOutputFilterBenchmark {
                null, List.of(), List.of(), null, null, null);
          ArtifactEntry mainArtifact = new ArtifactEntry("art-async", "orders.yaml", "orders.yaml",
                ArtifactEntryType.ASYNC_API_SPEC, true, asyncSpec);
-         ArtifactEntry filterArtifact = new ArtifactEntry("art-tof", "filters.yaml", null,
-               ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
-         List<ArtifactEntry> filterArtifacts = List.of(filterArtifact);
+         ArtifactEntry toolsFilterArtifact = new ArtifactEntry("art-tof", "orders-output-filters.yaml", null,
+               ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, toolsFiltersYaml);
+         ArtifactEntry eventsFilterArtifact = new ArtifactEntry("art-ef", "orders-events-filters.yaml", null,
+               ArtifactEntryType.RESHAPR_EVENTS_FILTERS, false, eventsFiltersYaml);
 
-         filteredExpo = new ExpositionEntry("expo-filtered", "orders", service, config, mainArtifact, filterArtifacts);
+         List<ArtifactEntry> toolsFilterArtifacts = List.of(toolsFilterArtifact);
+         List<ArtifactEntry> eventsFilterArtifacts = List.of(eventsFilterArtifact);
+
+         filteredExpo = new ExpositionEntry("expo-filtered", "orders", service, config, mainArtifact,
+               eventsFilterArtifacts);
          ExpositionEntry unfilteredExpo = new ExpositionEntry("expo-unfiltered", "orders", service, config,
                mainArtifact, List.of());
 
-         legacyApplier = new LegacyToolsOutputFiltersApplier(jsonMapper, yamlMapper, filterArtifacts, filtersYaml);
-         optimizedApplier = new ToolsOutputFiltersApplier(service, filterArtifacts, warmCache);
+         legacyApplier = new LegacyToolsOutputFiltersApplier(jsonMapper, yamlMapper, toolsFilterArtifacts,
+               toolsFiltersYaml);
+         optimizedApplier = new ToolsOutputFiltersApplier(service, toolsFilterArtifacts, warmCache);
          filteredConverter = new AsyncAPIMcpEventConverter(filteredExpo, warmCache, jsonMapper, capabilities, true);
          unfilteredConverter = new AsyncAPIMcpEventConverter(unfilteredExpo, warmCache, jsonMapper, capabilities, true);
 
          payload = EventsBenchPayloads.PayloadSize.valueOf(payloadSize).buildJson(jsonMapper);
+         batch20 = new ArrayList<>(20);
+         for (int i = 0; i < 20; i++) {
+            batch20.add(new EventHub.PolledEvent("orders.created-0-" + i, 1700000000000L + i, payload));
+         }
 
          // Warm up WorkCache before measurement iterations.
          optimizedApplier.applyFilter(filterMode, payload);
@@ -159,6 +176,12 @@ public class EventsOutputFilterBenchmark {
       return fresh.toOccurrence(s.filterMode, "evt-1", 1700000000000L, s.payload, "c1");
    }
 
+   /** Batch filtering of 20 polled events via EventsFiltersApplier.applyFilterBatch (resolves filter once). */
+   @Benchmark
+   public List<McpEventsSchema.EventOccurrence> eventOccurrence_batch20(BenchState s) {
+      return s.filteredConverter.toOccurrences(s.filterMode, s.batch20);
+   }
+
    /** Cold cache: measures YAML parsing + filter trie compilation + first event filtering. */
    @Benchmark
    public McpEventsSchema.EventOccurrence eventOccurrence_coldCache(BenchState s) {
@@ -168,7 +191,7 @@ public class EventsOutputFilterBenchmark {
       return fresh.toOccurrence(s.filterMode, "evt-1", 1700000000000L, s.payload, "c1");
    }
 
-   /** Reference: AsyncAPIMcpEventConverter.toOccurrence without any attached output filter. */
+   /** Reference: AsyncAPIMcpEventConverter.toOccurrence without any attached EventsFilters artifact. */
    @Benchmark
    public McpEventsSchema.EventOccurrence eventOccurrence_unfiltered(BenchState s) {
       return s.unfilteredConverter.toOccurrence(s.filterMode, "evt-1", 1700000000000L, s.payload, "c1");

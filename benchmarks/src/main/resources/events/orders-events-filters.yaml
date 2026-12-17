@@ -1,0 +1,41 @@
+apiVersion: reshapr.io/v1alpha1
+kind: EventsFilters
+service:
+  name: Orders
+  version: '1.0.0'
+filters:
+  RETAIN_ONLY:
+    jsonRetain:
+      - /orderId
+      - /customer/name
+      - /items/name
+      - /metadata
+  RETAIN_COMPACT:
+    jsonRetain:
+      - /orderId
+      - /customer/name
+      - /items/name
+      - /metadata
+    compact: true
+  RETAIN_PATCH_COMPACT:
+    jsonRetain:
+      - /orderId
+      - /customer/name
+      - /items/name
+      - /metadata
+    jsonPatches:
+      - op: remove
+        path: /metadata/traceId
+      - op: add
+        path: /filtered
+        value: true
+    compact: true
+  TOON:
+    jsonRetain:
+      - /orderId
+      - /customer/name
+      - /items/name
+      - /metadata
+    compact: true
+    convertToToon: true
+
