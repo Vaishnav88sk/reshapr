@@ -144,8 +144,9 @@ onto MCP events, resource subscriptions, and publishing tools.
 
 ### Remaining / planned for next
 
-- **Output filters on event payloads** (🚧 In progress): apply `ToolsOutputFilters` across
-  `events/poll`, `events/stream`, webhooks, and `resources/read`.
+- **Events filters (`EventsFilters`)** (🚧 In progress): filter event payloads and
+  `payloadSchema` / `inputSchema` across `events/list`, `events/poll`, `events/stream`, webhooks,
+  and `resources/read`.
 - **Additional AsyncAPI adapters**: inbound HTTP webhooks (signature verification, replay
   protection) and broker adapters (AMQP, MQTT, WebSocket).
 - **Cluster-wide event fan-out**: coordinate subscriptions and event delivery across clustered
