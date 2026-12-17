@@ -358,10 +358,10 @@ class EventsEndpointTest {
    }
 
    @Test
-   void eventsPollAppliesAttachedOutputFilters() {
+   void eventsListAndPollApplyAttachedEventsFilters() {
       String filtersYaml = """
             apiVersion: reshapr.io/v1alpha1
-            kind: ToolsOutputFilters
+            kind: EventsFilters
             service:
               name: Orders
               version: '1.0.0'
@@ -375,12 +375,31 @@ class EventsEndpointTest {
             new OperationEntry("onOrderCreated", "SEND", "orders.created", "OrderCreated", "OrderCreated")));
       ConfigurationEntry config = new ConfigurationEntry("events-cfg5", "cfg", "kafka://broker:9092", null,
             List.of(), List.of(), null, null, null);
-      ArtifactEntry filterArtifact = new ArtifactEntry("events-tof5", "filters.yaml", null,
-            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
+      ArtifactEntry filterArtifact = new ArtifactEntry("events-ef5", "events-filters.yaml", null,
+            ArtifactEntryType.RESHAPR_EVENTS_FILTERS, false, filtersYaml);
       registry.addExposition(new ExpositionEntry("events-exp5", "events5", service, config,
             new ArtifactEntry("events-art5", "orders.yaml", "orders.yaml", ArtifactEntryType.ASYNC_API_SPEC, true,
                   EventHubFixture.SPEC), List.of(filterArtifact)));
       FakeEventBroker.LOG.put("orders.created", new java.util.concurrent.CopyOnWriteArrayList<>());
+
+      // events/list reflects the pruned payloadSchema and inputSchema (orderId kept, org removed).
+      String listBody = given().contentType(ContentType.JSON)
+            .header(McpSchema.HEADER_PROTOCOL_VERSION, McpSchema.PROTOCOL_VERSION_STATELESS)
+            .body(envelope("events/list", 10, ""))
+            .post("/mcp/{id}", "events-exp5")
+            .then().statusCode(200)
+            .body("result.events[0].payloadSchema.properties.orderId.type", equalTo("string"))
+            .body("result.events[0].inputSchema.properties.orderId.type", equalTo("string"))
+            .extract().asString();
+      assertFalse(listBody.contains("\"org\""), "Filtered property leaked in events/list schemas: " + listBody);
+
+      // Polling with a filtered-out property as argument is rejected by inputSchema validation.
+      given().contentType(ContentType.JSON)
+            .header(McpSchema.HEADER_PROTOCOL_VERSION, McpSchema.PROTOCOL_VERSION_STATELESS)
+            .body(pollBody(11, ",\"arguments\":{\"org\":\"foobar\"}"))
+            .post("/mcp/{id}", "events-exp5")
+            .then().statusCode(200)
+            .body("error.code", equalTo(McpSchema.ErrorCodes.INVALID_PARAMS));
 
       String cursor = given().contentType(ContentType.JSON)
             .header(McpSchema.HEADER_PROTOCOL_VERSION, McpSchema.PROTOCOL_VERSION_STATELESS)
@@ -394,21 +413,22 @@ class EventsEndpointTest {
 
       String body = given().contentType(ContentType.JSON)
             .header(McpSchema.HEADER_PROTOCOL_VERSION, McpSchema.PROTOCOL_VERSION_STATELESS)
-            .body(pollBody(2, ",\"arguments\":{\"org\":\"foobar\"},\"cursor\":\"" + cursor + "\""))
+            .body(pollBody(2, ",\"arguments\":{\"orderId\":\"77\"},\"cursor\":\"" + cursor + "\""))
             .post("/mcp/{id}", "events-exp5")
             .then().statusCode(200)
             .body("result.events.size()", equalTo(1))
             .body("result.events[0].data.orderId", equalTo("77"))
             .extract().asString();
       assertFalse(body.contains("must-not-leak"), "Filtered field leaked in poll response: " + body);
+      assertFalse(body.contains("\"org\""), "Unretained org field leaked in poll response: " + body);
       assertFalse(body.contains("\"note\""), "Null field was not compacted in poll response: " + body);
    }
 
    @Test
-   void eventsStreamAppliesAttachedOutputFilters() throws Exception {
+   void eventsStreamAppliesAttachedEventsFilters() throws Exception {
       String filtersYaml = """
             apiVersion: reshapr.io/v1alpha1
-            kind: ToolsOutputFilters
+            kind: EventsFilters
             service:
               name: Orders
               version: '1.0.0'
@@ -416,6 +436,7 @@ class EventsEndpointTest {
               orderCreated:
                 jsonRetain:
                   - /orderId
+                  - /org
                   - /items/name
                 compact: true
             """;
@@ -423,8 +444,8 @@ class EventsEndpointTest {
             new OperationEntry("onOrderCreated", "SEND", "orders.created", "OrderCreated", "OrderCreated")));
       ConfigurationEntry config = new ConfigurationEntry("events-cfg6", "cfg", "kafka://broker:9092", null,
             List.of(), List.of(), null, null, null);
-      ArtifactEntry filterArtifact = new ArtifactEntry("events-tof6", "filters.yaml", null,
-            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
+      ArtifactEntry filterArtifact = new ArtifactEntry("events-ef6", "events-filters.yaml", null,
+            ArtifactEntryType.RESHAPR_EVENTS_FILTERS, false, filtersYaml);
       registry.addExposition(new ExpositionEntry("events-exp6", "events6", service, config,
             new ArtifactEntry("events-art6", "orders.yaml", "orders.yaml", ArtifactEntryType.ASYNC_API_SPEC, true,
                   EventHubFixture.SPEC), List.of(filterArtifact)));

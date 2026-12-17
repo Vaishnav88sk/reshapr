@@ -429,7 +429,7 @@ class WebhookDeliveryTest {
    void deliversFilteredEventPayloadsOverSignedWebhook() throws Exception {
       String filtersYaml = """
             apiVersion: reshapr.io/v1alpha1
-            kind: ToolsOutputFilters
+            kind: EventsFilters
             service:
               name: Orders
               version: '1.0.0'
@@ -440,8 +440,8 @@ class WebhookDeliveryTest {
                   - /customer/name
                 compact: true
             """;
-      ArtifactEntry filterArtifact = new ArtifactEntry("wh-tof-1", "filters.yaml", null,
-            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
+      ArtifactEntry filterArtifact = new ArtifactEntry("wh-ef-1", "events-filters.yaml", null,
+            ArtifactEntryType.RESHAPR_EVENTS_FILTERS, false, filtersYaml);
       expose("wh-filter", API_KEY, false, List.of(filterArtifact));
 
       call("wh-filter", API_KEY, "events/subscribe", subscribeParams(SECRET, "")).statusCode(200);

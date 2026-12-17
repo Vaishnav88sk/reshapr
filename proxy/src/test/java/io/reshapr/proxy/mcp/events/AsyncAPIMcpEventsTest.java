@@ -83,10 +83,10 @@ class AsyncAPIMcpEventsTest {
    }
 
    @Test
-   void outputFiltersSlimEventPayloadsForOccurrencesAndResourceRead() throws Exception {
+   void eventsFiltersSlimEventPayloadsSchemasAndResourceRead() throws Exception {
       String filtersYaml = """
             apiVersion: reshapr.io/v1alpha1
-            kind: ToolsOutputFilters
+            kind: EventsFilters
             service:
               name: Orders
               version: '1.0.0'
@@ -94,28 +94,35 @@ class AsyncAPIMcpEventsTest {
               orderCreated:
                 jsonRetain:
                   - /orderId
-                  - /org
                 compact: true
             """;
-      ArtifactEntry filterArtifact = new ArtifactEntry("tof-events-1", "filters.yaml", null,
-            ArtifactEntryType.RESHAPR_TOOLS_OUTPUT_FILTERS, false, filtersYaml);
+      ArtifactEntry filterArtifact = new ArtifactEntry("ef-events-1", "events-filters.yaml", null,
+            ArtifactEntryType.RESHAPR_EVENTS_FILTERS, false, filtersYaml);
       ExpositionEntry filteredExpo = new ExpositionEntry(f.exposition.id(), f.exposition.name(),
             f.exposition.service(), f.exposition.configuration(), f.exposition.mainArtifact(),
             List.of(filterArtifact));
 
-      // Converter occurrence (used by events/poll, events/stream, and webhooks).
+      // Event type schema & inputSchema reflect the attached EventsFilters (org pruned, orderId kept).
       AsyncAPIMcpEventConverter converter = new AsyncAPIMcpEventConverter(filteredExpo, workCache, f.mapper,
             new BrokerCapabilities(true, true, true, false), true);
+      McpEventsSchema.EventType type = converter.findEventType("orderCreated");
+      assertNotNull(type);
+      assertTrue(type.payloadSchema().get("properties").has("orderId"));
+      assertFalse(type.payloadSchema().get("properties").has("org"));
+      assertTrue(type.inputSchema().get("properties").has("orderId"));
+      assertFalse(type.inputSchema().get("properties").has("org"));
+
+      // Converter occurrence (used by events/poll, events/stream, and webhooks).
       McpEventsSchema.EventOccurrence occurrence = converter.toOccurrence("orderCreated", "evt-1", 1000L,
             "{\"orderId\":\"42\",\"org\":\"foobar\",\"internalSecret\":\"top-secret\",\"emptyNote\":\"\"}", "c1");
       assertInstanceOf(JsonNode.class, occurrence.data());
       JsonNode data = (JsonNode) occurrence.data();
       assertEquals("42", data.get("orderId").asText());
-      assertEquals("foobar", data.get("org").asText());
+      assertFalse(data.has("org"));
       assertFalse(data.has("internalSecret"));
       assertFalse(data.has("emptyNote"));
 
-      // Resource read path (used by subscriptions/listen + resources/read).
+      // Resource read path (used by subscriptions/listen + resources/read, batch filtered).
       f.hub.subscribe(f.exposition, "alice", "sub-filter", null);
       f.broker.emit("orders.created",
             "{\"orderId\":\"99\",\"org\":\"foobar\",\"internalSecret\":\"hide-me\",\"note\":null}");
@@ -126,6 +133,7 @@ class AsyncAPIMcpEventsTest {
       assertEquals(1, body.get("events").size());
       JsonNode payload = body.get("events").get(0).get("payload");
       assertEquals("99", payload.get("orderId").asText());
+      assertFalse(payload.has("org"));
       assertFalse(payload.has("internalSecret"));
       assertFalse(payload.has("note"));
    }

@@ -18,8 +18,9 @@ package io.reshapr.proxy.mcp.events;
 import io.reshapr.proxy.events.Channel;
 import io.reshapr.proxy.events.ChannelInfo;
 import io.reshapr.proxy.events.BrokerCapabilities;
+import io.reshapr.proxy.events.EventHub;
 import io.reshapr.proxy.mcp.WorkCache;
-import io.reshapr.proxy.mcp.filters.ToolsOutputFiltersApplier;
+import io.reshapr.proxy.mcp.filters.EventsFiltersApplier;
 import io.reshapr.proxy.registry.ExpositionEntry;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -53,7 +54,7 @@ public class AsyncAPIMcpEventConverter {
    private final ObjectMapper mapper;
    private final BrokerCapabilities capabilities;
    private final boolean webhook;
-   private final @Nullable ToolsOutputFiltersApplier outputFilters;
+   private final @Nullable EventsFiltersApplier eventsFilters;
 
    /**
     * Builds a converter for the given exposition, using the given work cache and mapper, and the given broker capabilities.
@@ -71,9 +72,9 @@ public class AsyncAPIMcpEventConverter {
       this.mapper = mapper;
       this.capabilities = capabilities;
       this.webhook = webhook;
-      this.outputFilters = exposition != null && workCache != null
-            && ToolsOutputFiltersApplier.hasFilterArtifact(exposition.attachedArtifacts())
-            ? new ToolsOutputFiltersApplier(exposition.service(), exposition.attachedArtifacts(), workCache)
+      this.eventsFilters = exposition != null && workCache != null
+            && EventsFiltersApplier.hasFilterArtifact(exposition.attachedArtifacts())
+            ? new EventsFiltersApplier(exposition.service(), exposition.attachedArtifacts(), workCache)
             : null;
    }
 
@@ -122,19 +123,51 @@ public class AsyncAPIMcpEventConverter {
       ChannelInfo info = channel.info();
       String description = info.description() != null ? info.description()
             : "Events published on '" + info.address() + "'";
+      ObjectNode payloadSchema = eventsFilters != null
+            ? eventsFilters.filterPayloadSchema(info.key(), info.payloadSchema())
+            : info.payloadSchema();
       return new McpEventsSchema.EventType(info.key(), description, delivery,
-            getInputSchemaNode(info.payloadSchema()), info.payloadSchema());
+            getInputSchemaNode(payloadSchema), payloadSchema);
    }
 
    /**
-    * An event occurrence as carried on the wire; output filters attached to the exposition are applied
-    * before returning the data (JSON when it is, else a string).
+    * An event occurrence as carried on the wire; any {@code EventsFilters} attached to the exposition
+    * are applied before returning the data (JSON when it is, else a string).
     */
    public McpEventsSchema.EventOccurrence toOccurrence(String name, String eventId, long timestamp, String payload,
                                                        @Nullable String cursor) {
-      Object data = outputFilters != null ? outputFilters.applyFilterToData(name, payload) : parseData(payload);
+      Object data = eventsFilters != null ? eventsFilters.applyFilter(name, payload) : parseData(payload);
       return new McpEventsSchema.EventOccurrence(eventId, name, Instant.ofEpochMilli(timestamp).toString(),
             data, cursor);
+   }
+
+   /**
+    * Convert a batch of polled events to wire occurrences, resolving any attached {@code EventsFilters}
+    * once for the whole batch.
+    */
+   public List<McpEventsSchema.EventOccurrence> toOccurrences(String name, List<EventHub.PolledEvent> polledEvents) {
+      if (polledEvents.isEmpty()) {
+         return List.of();
+      }
+      List<McpEventsSchema.EventOccurrence> occurrences = new ArrayList<>(polledEvents.size());
+      if (eventsFilters != null) {
+         List<String> payloads = new ArrayList<>(polledEvents.size());
+         for (EventHub.PolledEvent event : polledEvents) {
+            payloads.add(event.payload());
+         }
+         List<Object> filtered = eventsFilters.applyFilterBatch(name, payloads);
+         for (int i = 0; i < polledEvents.size(); i++) {
+            EventHub.PolledEvent event = polledEvents.get(i);
+            occurrences.add(new McpEventsSchema.EventOccurrence(event.eventId(), name,
+                  Instant.ofEpochMilli(event.timestamp()).toString(), filtered.get(i), null));
+         }
+      } else {
+         for (EventHub.PolledEvent event : polledEvents) {
+            occurrences.add(new McpEventsSchema.EventOccurrence(event.eventId(), name,
+                  Instant.ofEpochMilli(event.timestamp()).toString(), parseData(event.payload()), null));
+         }
+      }
+      return occurrences;
    }
 
    /** The payload as JSON when it is, else as a plain string. */

@@ -22,7 +22,7 @@ import io.reshapr.proxy.events.EventMessage;
 import io.reshapr.proxy.mcp.McpSchema;
 import io.reshapr.proxy.mcp.WorkCache;
 import io.reshapr.proxy.mcp.McpResourceBuilder;
-import io.reshapr.proxy.mcp.filters.ToolsOutputFiltersApplier;
+import io.reshapr.proxy.mcp.filters.EventsFiltersApplier;
 import io.reshapr.proxy.registry.ConfigurationEntry;
 import io.reshapr.proxy.registry.ExpositionEntry;
 
@@ -54,7 +54,7 @@ public class AsyncAPIEventsMcpResourceBuilder implements McpResourceBuilder {
    private final EventHub eventHub;
    private final String userId;
    private final String subscriptionId;
-   private final @Nullable ToolsOutputFiltersApplier outputFilters;
+   private final @Nullable EventsFiltersApplier eventsFilters;
 
    /**
     * @param delegate The regular resource builder, consulted for non-event URIs.
@@ -71,9 +71,9 @@ public class AsyncAPIEventsMcpResourceBuilder implements McpResourceBuilder {
       this.eventHub = eventHub;
       this.userId = userId;
       this.subscriptionId = subscriptionId;
-      this.outputFilters = exposition != null && workCache != null
-            && ToolsOutputFiltersApplier.hasFilterArtifact(exposition.attachedArtifacts())
-            ? new ToolsOutputFiltersApplier(exposition.service(), exposition.attachedArtifacts(), workCache)
+      this.eventsFilters = exposition != null && workCache != null
+            && EventsFiltersApplier.hasFilterArtifact(exposition.attachedArtifacts())
+            ? new EventsFiltersApplier(exposition.service(), exposition.attachedArtifacts(), workCache)
             : null;
    }
 
@@ -116,7 +116,17 @@ public class AsyncAPIEventsMcpResourceBuilder implements McpResourceBuilder {
       ObjectNode body = mapper.createObjectNode();
       ArrayNode events = body.putArray("events");
       if (result != null) {
-         for (EventMessage message : result.events()) {
+         List<EventMessage> messages = result.events();
+         List<Object> filteredPayloads = null;
+         if (eventsFilters != null && !messages.isEmpty()) {
+            List<String> rawPayloads = new ArrayList<>(messages.size());
+            for (EventMessage message : messages) {
+               rawPayloads.add(message.payload());
+            }
+            filteredPayloads = eventsFilters.applyFilterBatch(channelKey, rawPayloads);
+         }
+         for (int i = 0; i < messages.size(); i++) {
+            EventMessage message = messages.get(i);
             ObjectNode event = events.addObject();
             event.put("sequence", message.sequence());
             event.put("timestamp", message.timestamp());
@@ -126,15 +136,15 @@ public class AsyncAPIEventsMcpResourceBuilder implements McpResourceBuilder {
             if (!message.headers().isEmpty()) {
                event.set("headers", mapper.valueToTree(message.headers()));
             }
-            String payload = message.payload();
-            if (outputFilters != null) {
-               Object data = outputFilters.applyFilterToData(channelKey, payload);
+            if (filteredPayloads != null) {
+               Object data = filteredPayloads.get(i);
                if (data instanceof JsonNode node) {
                   event.set("payload", node);
                } else {
                   event.put("payload", String.valueOf(data));
                }
             } else {
+               String payload = message.payload();
                try {
                   event.set("payload", mapper.readTree(payload));
                } catch (Exception e) {

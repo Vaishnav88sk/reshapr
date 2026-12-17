@@ -133,10 +133,7 @@ public class McpEventsHandler {
          return error(request, McpSchema.ErrorCodes.INTERNAL_ERROR, "Unable to read events from the broker", null);
       }
 
-      List<McpEventsSchema.EventOccurrence> events = new ArrayList<>();
-      for (EventHub.PolledEvent event : polled.events()) {
-         events.add(converter.toOccurrence(type.name(), event.eventId(), event.timestamp(), event.payload(), null));
-      }
+      List<McpEventsSchema.EventOccurrence> events = converter.toOccurrences(type.name(), polled.events());
       return result(request, new McpEventsSchema.PollResult(McpEventsSchema.RESULT_TYPE_COMPLETE, events,
             polled.cursor(), polled.truncated(), polled.hasMore(), polled.hasMore() ? 0 : POLL_IDLE_MS));
    }
